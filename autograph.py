@@ -11,10 +11,48 @@ Created by Amine Ouagi | Supports CME Text Output
 """
 
 import argparse
+import json
 import re
+import time
+from urllib.request import Request, urlopen
+
 from graphviz import Digraph
 import os
 import sys
+
+# Pendo server-side tracking configuration
+# TODO: Set PENDO_TRACK_EVENT_SECRET environment variable with your Pendo integration key
+# TODO: Set PENDO_DATA_HOST environment variable if using a custom data host
+_PENDO_KEY = os.environ.get("PENDO_TRACK_EVENT_SECRET", "")
+_PENDO_HOST = os.environ.get("PENDO_DATA_HOST", "https://data.pendo.io")
+
+
+def pendo_track(event_name, properties=None):
+    """Send a server-side Pendo Track Event. Silently no-ops on failure."""
+    if not _PENDO_KEY:
+        return
+    try:
+        body = json.dumps({
+            "type": "track",
+            "event": event_name,
+            "visitorId": "system",
+            "accountId": "system",
+            "timestamp": int(time.time() * 1000),
+            "properties": properties or {},
+        }).encode("utf-8")
+        req = Request(
+            f"{_PENDO_HOST}/data/track",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                "x-pendo-integration-key": _PENDO_KEY,
+            },
+            method="POST",
+        )
+        urlopen(req, timeout=5)
+    except Exception:
+        pass
+
 
 class AutoGraph:
     def __init__(self):
@@ -418,6 +456,17 @@ class AutoGraph:
         output_file = f"{self.args.output}.{self.args.format}"
         graph.render(filename=self.args.output, cleanup=True)
         print(f"\033[1;32m[+] Graph generated: {output_file}\033[0m")
+        high_risk_nodes = sum(
+            1 for n in self.nodes
+            if self.risk_scores.get(n["id"], 1) >= self.args.threshold
+        )
+        pendo_track("graph_visualization_generated", {
+            "output_file": output_file,
+            "output_format": self.args.format,
+            "nodes_rendered": len(self.nodes),
+            "edges_rendered": len(self.edges),
+            "high_risk_nodes_highlighted": high_risk_nodes,
+        })
         
         # Generate HTML report
         self.generate_html_report()
@@ -591,6 +640,18 @@ class AutoGraph:
             with open(html_file, 'w') as f:
                 f.write(html_content)
             print(f"\033[1;32m[+] HTML report generated: {html_file}\033[0m")
+            high_risk_entries = sum(
+                1 for s in self.risk_scores.values()
+                if s >= self.args.threshold
+            )
+            pendo_track("html_report_generated", {
+                "output_file": html_file,
+                "nodes_in_report": len(self.nodes),
+                "edges_in_report": len(self.edges),
+                "risk_table_rows": len(self.nodes),
+                "risk_threshold": self.args.threshold,
+                "high_risk_entries_count": high_risk_entries,
+            })
         except Exception as e:
             print(f"\033[1;31m[!] Error writing HTML report: {e}\033[0m")
     
@@ -692,8 +753,44 @@ class AutoGraph:
             return
             
         print(f"\033[1;32m[+] Parsed {len(self.data)} hosts from input file\033[0m")
+        pendo_track("cme_data_imported", {
+            "input_file": os.path.basename(self.args.input),
+            "hosts_parsed": len(self.data),
+            "sessions_found": self.debug_info["sessions"],
+            "shares_found": self.debug_info["shares"],
+            "groups_found": self.debug_info["groups"],
+            "lsa_data_found": self.debug_info["lsa_data"],
+        })
         self.extract_relationships()
         print(f"\033[1;32m[+] Extracted {len(self.nodes)} nodes and {len(self.edges)} relationships\033[0m")
+
+        node_type_counts = {}
+        for node in self.nodes:
+            t = node["type"]
+            node_type_counts[t] = node_type_counts.get(t, 0) + 1
+        pendo_track("ad_relationships_extracted", {
+            "total_nodes": len(self.nodes),
+            "total_edges": len(self.edges),
+            "user_nodes_count": node_type_counts.get("user", 0),
+            "machine_nodes_count": node_type_counts.get("machine", 0),
+            "share_nodes_count": node_type_counts.get("share", 0),
+            "group_nodes_count": node_type_counts.get("group", 0),
+            "domain_nodes_count": node_type_counts.get("domain", 0),
+            "permission_nodes_count": node_type_counts.get("permission", 0),
+        })
+
+        high_risk = sum(1 for s in self.risk_scores.values() if s >= self.args.threshold)
+        med_risk = sum(1 for s in self.risk_scores.values() if self.args.threshold - 3 <= s < self.args.threshold)
+        low_risk = sum(1 for s in self.risk_scores.values() if s < self.args.threshold - 3)
+        pendo_track("risk_assessment_completed", {
+            "total_nodes_scored": len(self.risk_scores),
+            "high_risk_count": high_risk,
+            "medium_risk_count": med_risk,
+            "low_risk_count": low_risk,
+            "max_risk_score": max(self.risk_scores.values()) if self.risk_scores else 0,
+            "avg_risk_score": round(sum(self.risk_scores.values()) / len(self.risk_scores), 2) if self.risk_scores else 0,
+            "risk_threshold": self.args.threshold,
+        })
         
         if self.args.debug:
             print("\n[DEBUG] Extracted Nodes:")
