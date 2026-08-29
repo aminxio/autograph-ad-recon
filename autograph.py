@@ -437,6 +437,15 @@ class AutoGraph:
             <meta charset="UTF-8">
             <title>AutoGraph Report</title>
             <script src="https://cdn.jsdelivr.net/npm/mermaid@10.6.1/dist/mermaid.min.js"></script>
+            <script>
+(function(apiKey){{
+    (function(p,e,n,d,o){{var v,w,x,y,z;o=p[d]=p[d]||{{}};o._q=o._q||[];
+    v=['initialize','identify','updateOptions','pageLoad','track', 'trackAgent'];for(w=0,x=v.length;w<x;++w)(function(m){{
+    o[m]=o[m]||function(){{o._q[m===v[0]?'unshift':'push']([m].concat([].slice.call(arguments,0)));}};}})(v[w]);
+    y=e.createElement(n);y.async=!0;y.src='https://cdn.pendo.io/agent/static/'+apiKey+'/pendo.js';
+    z=e.getElementsByTagName(n)[0];z.parentNode.insertBefore(y,z);}})(window,document,'script','pendo');
+}})('bafd6573-c48a-46ca-a3d4-e73141216263');
+            </script>
             <style>
                 body {{ 
                     background-color: #2D3047; 
@@ -562,6 +571,8 @@ class AutoGraph:
             </div>
             
             <script>
+                pendo.initialize({{ visitor: {{ id: '' }} }});
+
                 mermaid.initialize({{
                     startOnLoad: true,
                     theme: 'dark',
